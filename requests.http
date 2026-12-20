@@ -1,0 +1,107 @@
+### 1. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/
+Accept: application/json
+
+### 2. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks
+Accept: application/json
+
+### 3. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/quadrant/Q1
+Accept: application/json
+
+### 4. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/quadrant/Q2
+Accept: application/json
+
+### 5. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/quadrant/Q3
+Accept: application/json
+
+### 6. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/quadrant/Q4
+Accept: application/json
+
+### 7. Ожидаемый HTTP 400
+GET http://127.0.0.1:8000/tasks/quadrant/Q7
+Accept: application/json
+
+### 8. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/1
+Accept: application/json
+
+### 9. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/2
+Accept: application/json
+
+### 10. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/3
+Accept: application/json
+
+### 11. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/4
+Accept: application/json
+
+### 12. Ожидаемый HTTP 404
+GET http://127.0.0.1:8000/tasks/999
+Accept: application/json
+
+### 13. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/stats
+Accept: application/json
+
+### 14. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/status/completed
+Accept: application/json
+
+### 15. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/status/pending
+Accept: application/json
+
+### 16. Ожидаемый HTTP 404
+GET http://127.0.0.1:8000/tasks/status/unknown
+Accept: application/json
+
+### 17. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/search?q=%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82
+Accept: application/json
+
+### 18. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/search?q=%D1%81%D0%B5%D1%80%D0%B8%D0%B0%D0%BB
+Accept: application/json
+
+### 19. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/search?q=%D0%BB%D0%B5%D0%BA%D1%86%D0%B8%D1%8F
+Accept: application/json
+
+### 20. Ожидаемый HTTP 422
+GET http://127.0.0.1:8000/tasks/search?q=a
+Accept: application/json
+
+### 21. Ожидаемый HTTP 201
+POST http://127.0.0.1:8000/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Новая задача",
+  "description": "Подготовить доклад",
+  "is_important": true,
+  "is_urgent": false,
+  "is_completed": false
+}
+
+### 22. Ожидаемый HTTP 422
+POST http://127.0.0.1:8000/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "",
+  "is_important": "yes",
+  "wrong_field": 123
+}
+
+### 23. Ожидаемый HTTP 200
+GET http://127.0.0.1:8000/tasks/stats
+Accept: application/json
