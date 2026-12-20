@@ -1,169 +1,158 @@
 import unittest
-from copy import deepcopy
+from datetime import date, timedelta
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-import memory_store as database
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from database import get_async_session
+from deadlines import deadline_values, moscow_today
 from main import app
-
-API = "/api/v1"
-client = TestClient(app)
-VALID = {
-    "title": "Сделать практическую 2",
-    "description": "Реализовать CRUD",
-    "is_important": "True",
-    "is_urgent": "False",
-}
+from models import Base, Task
 
 
-class TestCRUD(unittest.TestCase):
-    def setUp(self):
-        self.store = patch.object(database, "tasks_db", database.make_initial_tasks())
-        self.store.start()
-        self.addCleanup(self.store.stop)
+class TestDeadlineRules(unittest.TestCase):
+    def test_boundary(self):
+        today = date(2026, 12, 14)
+        for offset, urgent, quadrant in ((-1, True, "Q1"), (0, True, "Q1"),
+                                         (3, True, "Q1"), (4, False, "Q2")):
+            with self.subTest(offset=offset):
+                self.assertEqual(deadline_values(today + timedelta(days=offset), True, today),
+                                 (offset, urgent, quadrant))
 
-    def test_root(self):
-        self.assertEqual(client.get("/").json()["version"], "1.2.0")
+    def test_low_importance(self):
+        today = date(2026, 12, 14)
+        self.assertEqual(deadline_values(today + timedelta(days=3), False, today), (3, True, "Q3"))
+        self.assertEqual(deadline_values(today + timedelta(days=4), False, today), (4, False, "Q4"))
 
-    def test_list(self):
-        self.assertEqual(client.get(f"{API}/tasks").json()["count"], 4)
+    def test_legacy_missing_date(self):
+        self.assertEqual(deadline_values(None, True, date(2026, 12, 14)), (None, False, "Q2"))
 
-    def test_all_quadrants(self):
-        for quadrant in ("Q1", "Q2", "Q3", "Q4"):
-            with self.subTest(quadrant=quadrant):
-                response = client.get(f"{API}/tasks/quadrant/{quadrant}")
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json()["count"], 1)
 
-    def test_invalid_quadrant(self):
-        self.assertEqual(client.get(f"{API}/tasks/quadrant/Q7").status_code, 400)
+class TestAPI(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        # Тестовая БД SQLite, не облачная БД пользователя.
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:",
+            poolclass=StaticPool, execution_options={"schema_translate_map":{"public":None}})
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.factory = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.today = moscow_today()
+        async with self.factory() as db:
+            db.add(Task(title="Alpha legacy task", description=None, is_important=True,
+                quadrant_at_write="Q1", deadline_at=None, completed=False))
+            await db.commit()
+        async def override():
+            async with self.factory() as db:
+                yield db
+        app.dependency_overrides[get_async_session] = override
+        self.client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
-    def test_statuses(self):
-        for status, count in (("completed", 1), ("pending", 3)):
-            with self.subTest(status=status):
-                self.assertEqual(client.get(f"{API}/tasks/status/{status}").json()["count"], count)
+    async def asyncTearDown(self):
+        app.dependency_overrides.clear()
+        await self.client.aclose()
+        await self.engine.dispose()
 
-    def test_unknown_status(self):
-        self.assertEqual(client.get(f"{API}/tasks/status/unknown").status_code, 404)
+    def payload(self, offset=3, important=True):
+        return {"title":"Alpha deadline task", "description":"Test",
+                "is_important": important, "deadline_at":str(self.today + timedelta(days=offset))}
 
-    def test_search(self):
-        for q, count in (("проект", 2), ("ПРОЕКТ", 2), ("сериал", 1), ("лекция", 1)):
-            with self.subTest(query=q):
-                self.assertEqual(client.get(f"{API}/tasks/search", params={"q": q}).json()["count"], count)
-
-    def test_search_errors(self):
-        for q, code in (("a", 422), ("  ", 422), ("несуществующее", 404)):
-            with self.subTest(query=q):
-                self.assertEqual(client.get(f"{API}/tasks/search", params={"q": q}).status_code, code)
-        self.assertEqual(client.get(f"{API}/tasks/search").status_code, 422)
-
-    def test_each_id(self):
-        for task_id in range(1, 5):
-            with self.subTest(task_id=task_id):
-                response = client.get(f"{API}/tasks/{task_id}")
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json()["id"], task_id)
-                self.assertIn("created_at", response.json())
-
-    def test_get_errors(self):
-        self.assertEqual(client.get(f"{API}/tasks/999").status_code, 404)
-        self.assertEqual(client.get(f"{API}/tasks/abc").status_code, 422)
-
-    def test_stats_initial(self):
-        response = client.get(f"{API}/stats")
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data, {"total_tasks":4, "by_quadrant":{"Q1":1,"Q2":1,"Q3":1,"Q4":1},
-                                "by_status":{"completed":1,"pending":3}})
-        self.assertEqual(client.post(f"{API}/stats").status_code, 405)
-
-    def test_create(self):
-        response = client.post(f"{API}/tasks", json=VALID)
+    async def create(self, offset=3, important=True):
+        response = await self.client.post("/api/v2/tasks", json=self.payload(offset, important))
         self.assertEqual(response.status_code, 201)
-        data = response.json()
-        self.assertEqual(data["id"], 5)
-        self.assertEqual(data["quadrant"], "Q2")
-        self.assertIs(data["is_important"], True)
-        self.assertIs(data["is_urgent"], False)
-        self.assertIs(data["completed"], False)
-        self.assertIsNone(data["completed_at"])
-        self.assertEqual(client.get(f"{API}/tasks/5").json(), data)
+        return response.json()
 
-    def test_create_without_description(self):
-        response = client.post(f"{API}/tasks", json={
-            "title":"Тест описания", "is_important":True, "is_urgent":True})
-        self.assertEqual(response.status_code, 201)
-        self.assertIsNone(response.json()["description"])
-        self.assertEqual(client.get(f"{API}/tasks/search", params={"q":"проект"}).status_code, 200)
+    async def test_root_and_health(self):
+        response = await self.client.get("/")
+        self.assertEqual(response.json()["version"], "2.0.0")
+        with patch("main.get_engine", return_value=self.engine):
+            response = await self.client.get("/health")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["database"], "connected")
+        with patch("main.get_engine", side_effect=OSError):
+            self.assertEqual((await self.client.get("/health")).status_code, 503)
 
-    def test_create_validation(self):
-        variants = [
-            {"description": "Забыли название", "quadrant": "Q1"},
-            {**VALID, "title": ""},
-            {**VALID, "title": "А"},
-            {**VALID, "title": " " * 4},
-            {**VALID, "title": "A" * 101},
-            {**VALID, "is_important": "not-a-boolean"},
-            {**VALID, "wrong_field": 123},
-            {**VALID, "description": "A" * 501},
-        ]
-        for value in variants:
-            with self.subTest(value=value):
-                self.assertEqual(client.post(f"{API}/tasks", json=value).status_code, 422)
-        self.assertEqual(client.get(f"{API}/tasks").json()["count"], 4)
-
-    def test_put_recalculates_quadrant(self):
-        response = client.put(f"{API}/tasks/1", json={"title":"Обновленная задача","is_important":False})
+    async def test_get_list_legacy(self):
+        response = await self.client.get("/api/v2/tasks")
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["quadrant"], "Q3")
-        self.assertEqual(data["title"], "Обновленная задача")
-        self.assertTrue(data["is_urgent"])
-        self.assertEqual(data["description"], "Подготовить API к сдаче практической работы")
+        self.assertIsNone(data[0]["deadline_at"])
+        self.assertIsNone(data[0]["days_until_deadline"])
+        self.assertEqual(data[0]["quadrant"], "Q2")
 
-    def test_put_clear_description(self):
-        response = client.put(f"{API}/tasks/1", json={"description":None})
-        self.assertEqual(response.status_code, 200)
-        self.assertIsNone(response.json()["description"])
+    async def test_create_boundaries(self):
+        for off, imp, quadrant in ((-1, False, "Q3"),(0, True, "Q1"),
+                                   (3, True, "Q1"),(4, True, "Q2"),(7, False, "Q4")):
+            with self.subTest(offset=off):
+                data = await self.create(off, imp)
+                self.assertEqual(data["days_until_deadline"], off)
+                self.assertEqual(data["quadrant"], quadrant)
 
-    def test_put_errors(self):
-        for body in ({"title":"A"}, {"title":None}, {"is_urgent":"invalid"}, {"completed":None}):
+    async def test_get_by_id(self):
+        task = await self.create()
+        self.assertEqual((await self.client.get(f"/api/v2/tasks/{task['id']}")).json()["id"], task["id"])
+        self.assertEqual((await self.client.get("/api/v2/tasks/999")).status_code, 404)
+
+    async def test_post_validation(self):
+        for body in ({"title":"No deadline","is_important":True},
+                     {**self.payload(),"deadline_at":"invalid"},
+                     {**self.payload(),"is_urgent":True},
+                     {**self.payload(),"deadline_at":None}):
             with self.subTest(body=body):
-                self.assertEqual(client.put(f"{API}/tasks/1", json=body).status_code, 422)
-        self.assertEqual(client.put(f"{API}/tasks/999", json={"title":"Новая задача"}).status_code, 404)
+                self.assertEqual((await self.client.post("/api/v2/tasks",json=body)).status_code, 422)
 
-    def test_complete_and_repeat(self):
-        one = client.patch(f"{API}/tasks/1/complete")
-        self.assertEqual(one.status_code, 200)
-        self.assertTrue(one.json()["completed"])
-        self.assertIsNotNone(one.json()["completed_at"])
-        self.assertEqual(client.patch(f"{API}/tasks/1/complete").json()["completed_at"], one.json()["completed_at"])
+    async def test_quadrant_filter_matches_dynamic(self):
+        for off, imp in ((3,True),(4,True),(0,False),(7,False)):
+            await self.create(off,imp)
+        for quadrant in ("Q1","Q2","Q3","Q4"):
+            rows = (await self.client.get(f"/api/v2/tasks/quadrant/{quadrant}")).json()
+            self.assertTrue(rows)
+            self.assertTrue(all(t["quadrant"] == quadrant for t in rows))
+        self.assertEqual((await self.client.get("/api/v2/tasks/quadrant/Q7")).status_code,400)
 
-    def test_reopen(self):
-        client.patch(f"{API}/tasks/1/complete")
-        response = client.put(f"{API}/tasks/1", json={"completed":False})
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.json()["completed"])
-        self.assertIsNone(response.json()["completed_at"])
+    async def test_search(self):
+        await self.create()
+        response = await self.client.get("/api/v2/tasks/search", params={"q":"ALPHA"})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(response.json()),2)
+        self.assertEqual((await self.client.get("/api/v2/tasks/search",params={"q":"a"})).status_code,422)
+        self.assertEqual((await self.client.get("/api/v2/tasks/search",params={"q":"zzzxyz"})).status_code,404)
 
-    def test_patch_not_found(self):
-        self.assertEqual(client.patch(f"{API}/tasks/999/complete").status_code, 404)
+    async def test_put_recalculates(self):
+        task = await self.create(3,True)
+        response = await self.client.put(f"/api/v2/tasks/{task['id']}",
+            json={"deadline_at":str(self.today+timedelta(days=7)),"is_important":False})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["quadrant"],"Q4")
+        self.assertEqual(response.json()["days_until_deadline"],7)
+        self.assertEqual((await self.client.put(f"/api/v2/tasks/{task['id']}",json={"deadline_at":None})).status_code,422)
+        self.assertEqual((await self.client.put("/api/v2/tasks/999",json={"title":"New title"})).status_code,404)
 
-    def test_delete(self):
-        response = client.delete(f"{API}/tasks/1")
-        self.assertEqual(response.status_code, 204)
-        self.assertEqual(response.content, b"")
-        self.assertEqual(client.get(f"{API}/tasks/1").status_code, 404)
-        self.assertEqual(client.delete(f"{API}/tasks/1").status_code, 404)
+    async def test_patch_and_deadline_stats(self):
+        task = await self.create(-1,False)
+        rows = (await self.client.get("/api/v2/stats/deadlines")).json()
+        self.assertTrue(any(t["days_until_deadline"]==-1 for t in rows))
+        response = await self.client.patch(f"/api/v2/tasks/{task['id']}/complete")
+        self.assertEqual(response.status_code,200)
+        self.assertIsNotNone(response.json()["completed_at"])
+        rows = (await self.client.get("/api/v2/stats/deadlines")).json()
+        self.assertFalse(any(t["title"]=="Alpha deadline task" for t in rows))
+        self.assertEqual((await self.client.patch("/api/v2/tasks/999/complete")).status_code,404)
 
-    def test_stats_after_crud(self):
-        result = client.post(f"{API}/tasks", json=VALID).json()
-        self.assertEqual(client.get(f"{API}/stats").json()["total_tasks"], 5)
-        self.assertEqual(client.get(f"{API}/stats").json()["by_quadrant"]["Q2"], 2)
-        client.patch(f"{API}/tasks/{result['id']}/complete")
-        self.assertEqual(client.get(f"{API}/stats").json()["by_status"]["completed"], 2)
-        client.delete(f"{API}/tasks/{result['id']}")
-        self.assertEqual(client.get(f"{API}/stats").json()["total_tasks"], 4)
+    async def test_status_and_delete_stats(self):
+        task = await self.create()
+        response = await self.client.get("/api/v2/tasks/status/pending")
+        self.assertEqual(len(response.json()),2)
+        self.assertEqual((await self.client.get("/api/v2/tasks/status/unknown")).status_code,404)
+        stats = (await self.client.get("/api/v2/stats")).json()
+        self.assertEqual(stats["total_tasks"],2)
+        self.assertEqual(sum(stats["by_quadrant"].values()),2)
+        response = await self.client.delete(f"/api/v2/tasks/{task['id']}")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["id"],task["id"])
+        self.assertEqual((await self.client.delete(f"/api/v2/tasks/{task['id']}")).status_code,404)
+        self.assertEqual((await self.client.get("/api/v2/stats")).json()["total_tasks"],1)
 
 
 if __name__ == "__main__":

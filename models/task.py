@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, Text, func, text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from database import Base
+from .base import Base
+from deadlines import deadline_values, moscow_today
 
 
 class Task(Base):
@@ -17,23 +18,26 @@ class Task(Base):
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_important: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
-    is_urgent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
-    quadrant: Mapped[str] = mapped_column(String(2), nullable=False)
+    # Старый столбец quadrant сохраняется для совместимости схемы.
+    # Значение в API вычисляется заново при каждом чтении.
+    quadrant_at_write: Mapped[str] = mapped_column("quadrant", String(2), nullable=False)
     completed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deadline_at: Mapped[date | None] = mapped_column(Date, nullable=True)
 
-    def __repr__(self) -> str:
-        return f"<Task(id={self.id}, quadrant={self.quadrant})>"
-
-    def to_dict(self) -> dict:
+    def to_response(self, today: date | None = None) -> dict:
+        now = today or moscow_today()
+        days, urgent, quadrant = deadline_values(self.deadline_at, self.is_important, now)
         return {
             "id": self.id,
             "title": self.title,
             "description": self.description,
             "is_important": self.is_important,
-            "is_urgent": self.is_urgent,
-            "quadrant": self.quadrant,
+            "deadline_at": self.deadline_at,
+            "is_urgent": urgent,
+            "days_until_deadline": days,
+            "quadrant": quadrant,
             "completed": self.completed,
             "created_at": self.created_at,
             "completed_at": self.completed_at,

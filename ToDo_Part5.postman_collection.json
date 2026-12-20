@@ -1,0 +1,1314 @@
+{
+  "info": {
+    "name": "ToDo API — Практика 5 PostgreSQL и дедлайны",
+    "description": "Запускать последовательно. Создаются четыре временные задачи и удаляются в конце. Даты рассчитываются по Москве.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "initial_count",
+      "value": ""
+    },
+    {
+      "key": "task3_id",
+      "value": ""
+    },
+    {
+      "key": "task4_id",
+      "value": ""
+    },
+    {
+      "key": "overdue_id",
+      "value": ""
+    },
+    {
+      "key": "task7_id",
+      "value": ""
+    },
+    {
+      "key": "day3",
+      "value": ""
+    },
+    {
+      "key": "day4",
+      "value": ""
+    },
+    {
+      "key": "day7",
+      "value": ""
+    },
+    {
+      "key": "dayMinus1",
+      "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const parts = new Intl.DateTimeFormat(\"en\", {timeZone:\"Europe/Moscow\",year:\"numeric\",month:\"2-digit\",day:\"2-digit\"}).formatToParts(new Date());",
+          "const p = Object.fromEntries(parts.filter(x=>x.type!==\"literal\").map(x=>[x.type,Number(x.value)]));",
+          "const day = Date.UTC(p.year,p.month-1,p.day);",
+          "for (const [key, n] of [[\"day3\",3],[\"day4\",4],[\"day7\",7],[\"dayMinus1\",-1]]) { pm.collectionVariables.set(key,new Date(day+n*86400000).toISOString().slice(0,10)); }"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Главная API",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().version).to.eql(\"2.0.0\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Проверка PostgreSQL",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/health",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().database).to.eql(\"connected\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Неверный метод /health",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/health",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 405\", function () { pm.response.to.have.status(405); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Исходные задачи из PostgreSQL",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const rows=pm.response.json();",
+              "  pm.expect(rows).to.be.an(\"array\");",
+              "  pm.collectionVariables.set(\"initial_count\", rows.length);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Некорректный квадрант",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/quadrant/Q7",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Некорректный статус",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/status/unknown",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Короткий поиск",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/search?q=a",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. Поиск без результатов",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/search?q=__nonexistent_eventdigest_zz__",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09. Неверный тип ID",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/abc",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Несуществующий ID",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/2147483647",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. POST без даты",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Задача без дедлайна\",\n  \"is_important\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. POST неверная дата",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Задача неверная дата\",\n  \"is_important\": true,\n  \"deadline_at\": \"2026-99-99\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13. POST лишнее поле срочности",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Задача с лишним полем\",\n  \"is_important\": true,\n  \"is_urgent\": true,\n  \"deadline_at\": \"{{day3}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14. POST важно, ровно 3 дня",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"API V2 проверка дедлайна 3\",\n  \"description\": \"Тест дедлайна\",\n  \"is_important\": true,\n  \"deadline_at\": \"{{day3}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const d=pm.response.json();",
+              "  pm.collectionVariables.set(\"task3_id\",d.id);",
+              "  pm.expect(d.days_until_deadline).to.eql(3);",
+              "  pm.expect(d.is_urgent).to.eql(true);",
+              "  pm.expect(d.quadrant).to.eql(\"Q1\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15. POST важно, 4 дня",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"API V2 проверка дедлайна 4\",\n  \"description\": \"Тест дедлайна\",\n  \"is_important\": true,\n  \"deadline_at\": \"{{day4}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const d=pm.response.json();",
+              "  pm.collectionVariables.set(\"task4_id\",d.id);",
+              "  pm.expect(d.days_until_deadline).to.eql(4);",
+              "  pm.expect(d.quadrant).to.eql(\"Q2\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16. POST неважно, просрочено",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"API V2 проверка просрочки\",\n  \"description\": \"Тест дедлайна\",\n  \"is_important\": false,\n  \"deadline_at\": \"{{dayMinus1}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const d=pm.response.json();",
+              "  pm.collectionVariables.set(\"overdue_id\",d.id);",
+              "  pm.expect(d.days_until_deadline).to.eql(-1);",
+              "  pm.expect(d.quadrant).to.eql(\"Q3\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17. POST неважно, 7 дней",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/tasks",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"API V2 проверка дедлайна 7\",\n  \"is_important\": false,\n  \"deadline_at\": \"{{day7}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const d=pm.response.json();",
+              "  pm.collectionVariables.set(\"task7_id\",d.id);",
+              "  pm.expect(d.quadrant).to.eql(\"Q4\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18. GET созданной задачи",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/{{task3_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"task3_id\")));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19. Фильтрация Q1",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/quadrant/Q1",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().every(t=>t.quadrant===\"Q1\")).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20. Фильтрация Q2",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/quadrant/Q2",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().every(t=>t.quadrant===\"Q2\")).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21. Фильтрация Q3",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/quadrant/Q3",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().every(t=>t.quadrant===\"Q3\")).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "22. Фильтрация Q4",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/quadrant/Q4",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().every(t=>t.quadrant===\"Q4\")).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "23. Поиск задач",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/search?q=API%20V2%20",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().length).to.be.at.least(4);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "24. Статус pending",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/status/pending",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().every(t=>!t.completed)).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "25. Статус completed",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/status/completed",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().every(t=>t.completed)).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "26. PUT новый срок +4 и неважно",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/v2/tasks/{{task3_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deadline_at\": \"{{day4}}\",\n  \"is_important\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const d=pm.response.json();",
+              "  pm.expect(d.quadrant).to.eql(\"Q4\");",
+              "  pm.expect(d.days_until_deadline).to.eql(4);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "27. PUT неверная дата",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/v2/tasks/{{task3_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deadline_at\": \"abc\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "28. PUT неизвестная задача",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/v2/tasks/2147483647",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Новая задача\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "29. GET статистика по дедлайнам",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/stats/deadlines",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const rows=pm.response.json();",
+              "  pm.expect(rows).to.be.an(\"array\");",
+              "  pm.expect(rows.some(t=>t.title===\"API V2 проверка просрочки\"&&t.days_until_deadline===-1)).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "30. PATCH завершить",
+      "request": {
+        "method": "PATCH",
+        "url": "{{base_url}}/api/v2/tasks/{{overdue_id}}/complete",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().completed).to.eql(true);",
+              "  pm.expect(pm.response.json().completed_at).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "31. PATCH неизвестная задача",
+      "request": {
+        "method": "PATCH",
+        "url": "{{base_url}}/api/v2/tasks/2147483647/complete",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "32. GET дедлайны после завершения",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/stats/deadlines",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().some(t=>t.title===\"API V2 проверка просрочки\"&&t.days_until_deadline===-1)).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "33. GET общая статистика",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/stats",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  const d=pm.response.json();",
+              "  pm.expect(d.total_tasks).to.eql(Number(pm.collectionVariables.get(\"initial_count\"))+4);",
+              "  pm.expect(Object.values(d.by_quadrant).reduce((a,b)=>a+b,0)).to.eql(d.total_tasks);",
+              "  pm.expect(Object.values(d.by_status).reduce((a,b)=>a+b,0)).to.eql(d.total_tasks);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "34. Неверный метод статистики",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/stats",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 405\", function () { pm.response.to.have.status(405); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "35. Неверный метод статистики дедлайнов",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v2/stats/deadlines",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 405\", function () { pm.response.to.have.status(405); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "36. DELETE тестовая задача task3_id",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base_url}}/api/v2/tasks/{{task3_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().message).to.eql(\"Задача успешно удалена\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "37. DELETE тестовая задача task4_id",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base_url}}/api/v2/tasks/{{task4_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().message).to.eql(\"Задача успешно удалена\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "38. DELETE тестовая задача overdue_id",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base_url}}/api/v2/tasks/{{overdue_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().message).to.eql(\"Задача успешно удалена\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "39. DELETE тестовая задача task7_id",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base_url}}/api/v2/tasks/{{task7_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().message).to.eql(\"Задача успешно удалена\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "40. GET удалённая задача",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/tasks/{{task3_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "41. DELETE повтор",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base_url}}/api/v2/tasks/{{task3_id}}",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+              "pm.test(\"Есть описание ошибки\", function () { pm.expect(pm.response.json()).to.have.property(\"detail\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "42. Проверка итогового количества",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v2/stats",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Проверка JSON\", function () {",
+              "  pm.expect(pm.response.json().total_tasks).to.eql(Number(pm.collectionVariables.get(\"initial_count\")));",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

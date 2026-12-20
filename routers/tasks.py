@@ -1,119 +1,147 @@
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response, status as http_status
-import memory_store as database
-from schemas import (
-    TaskCreate, TaskUpdate, TaskResponse, TaskListResponse,
-    QuadrantResponse, StatusResponse, SearchResponse,
-)
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database import get_async_session
+from deadlines import QUADRANTS, deadline_values, moscow_today
+from models import Task
+from schemas import TaskCreate, TaskUpdate, TaskResponse, DeleteResponse
 
 router = APIRouter(prefix="/tasks", tags=["Задачи"])
+DB = Annotated[AsyncSession, Depends(get_async_session)]
 
 
-def find_task(task_id: int) -> dict:
-    task = next((t for t in database.tasks_db if t["id"] == task_id), None)
+async def find_task(db: AsyncSession, task_id: int) -> Task:
+    result = await db.execute(select(Task).where(Task.id == task_id))
+    task = result.scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=404, detail="Задача не найдена")
     return task
 
 
-def set_completion(task: dict, completed: bool) -> None:
-    # Фиксируем момент перехода из pending в completed.
+def set_completion(task: Task, completed: bool):
     if completed:
-        if not task["completed"] or task["completed_at"] is None:
-            task["completed_at"] = database.utc_now()
+        if not task.completed or task.completed_at is None:
+            task.completed_at = datetime.now(timezone.utc)
     else:
-        task["completed_at"] = None
-    task["completed"] = completed
+        task.completed_at = None
+    task.completed = completed
 
 
-@router.get("", response_model=TaskListResponse, summary="Все задачи")
-async def get_all_tasks() -> dict:
-    return {"count": len(database.tasks_db), "tasks": database.tasks_db}
+@router.get("", response_model=list[TaskResponse])
+async def get_all_tasks(db: DB):
+    today = moscow_today()
+    result = await db.execute(select(Task).order_by(Task.id))
+    return [task.to_response(today) for task in result.scalars().all()]
 
 
-@router.get("/quadrant/{quadrant}", response_model=QuadrantResponse)
-async def get_tasks_by_quadrant(quadrant: str) -> dict:
-    if quadrant not in database.QUADRANTS:
+@router.get("/quadrant/{quadrant}", response_model=list[TaskResponse])
+async def get_tasks_by_quadrant(quadrant: str, db: DB):
+    if quadrant not in QUADRANTS:
         raise HTTPException(status_code=400, detail="Неверный квадрант. Используйте Q1–Q4")
-    filtered = [t for t in database.tasks_db if t["quadrant"] == quadrant]
-    return {"quadrant": quadrant, "count": len(filtered), "tasks": filtered}
+    today = moscow_today()
+    cutoff = today + timedelta(days=3)
+
+    important = quadrant in ("Q1", "Q2")
+    urgent = quadrant in ("Q1", "Q3")
+    by_urgency = (
+        and_(Task.deadline_at.is_not(None), Task.deadline_at <= cutoff)
+        if urgent
+        else or_(Task.deadline_at.is_(None), Task.deadline_at > cutoff)
+    )
+    result = await db.execute(
+        select(Task).where(Task.is_important == important, by_urgency).order_by(Task.id)
+    )
+    return [task.to_response(today) for task in result.scalars().all()]
 
 
-@router.get("/status/{status}", response_model=StatusResponse)
-async def get_tasks_by_status(status: str) -> dict:
-    if status not in database.STATUSES:
-        raise HTTPException(status_code=404, detail="Статус не найден")
-    completed = status == "completed"
-    filtered = [t for t in database.tasks_db if t["completed"] == completed]
-    if not filtered:
-        raise HTTPException(status_code=404, detail="Задачи с указанным статусом не найдены")
-    return {"status": status, "count": len(filtered), "tasks": filtered}
-
-
-@router.get("/search", response_model=SearchResponse)
-async def search_tasks(q: Annotated[str, Query(min_length=2, max_length=120)]) -> dict:
-    query = q.strip()
-    if len(query) < 2:
+@router.get("/search", response_model=list[TaskResponse])
+async def search_tasks(db: DB, q: Annotated[str, Query(min_length=2, max_length=120)]):
+    keyword = q.strip()
+    if len(keyword) < 2:
         raise HTTPException(status_code=422, detail="Введите минимум 2 символа")
-    keyword = query.casefold()
-    filtered = [
-        t for t in database.tasks_db
-        if keyword in t["title"].casefold()
-        or keyword in (t["description"] or "").casefold()
-    ]
-    if not filtered:
-        raise HTTPException(status_code=404, detail="Задачи не найдены")
-    return {"query": query, "count": len(filtered), "tasks": filtered}
+    # LIKE-метасимволы экранируются для поиска буквального подстрочного значения.
+    pattern = "%" + keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    result = await db.execute(
+        select(Task).where(or_(
+            Task.title.ilike(pattern, escape="\\"),
+            Task.description.ilike(pattern, escape="\\")
+        )).order_by(Task.id)
+    )
+    tasks = result.scalars().all()
+    if not tasks:
+        raise HTTPException(status_code=404, detail="По данному запросу ничего не найдено")
+    today = moscow_today()
+    return [task.to_response(today) for task in tasks]
 
 
-@router.post("", response_model=TaskResponse, status_code=http_status.HTTP_201_CREATED)
-async def create_task(task: TaskCreate) -> dict:
-    new_task = {
-        "id": max((t["id"] for t in database.tasks_db), default=0) + 1,
-        "title": task.title,
-        "description": task.description,
-        "is_important": task.is_important,
-        "is_urgent": task.is_urgent,
-        "quadrant": database.calculate_quadrant(task.is_important, task.is_urgent),
-        "completed": False,
-        "created_at": database.utc_now(),
-        "completed_at": None,
-    }
-    database.tasks_db.append(new_task)
-    return new_task
+@router.get("/status/{status}", response_model=list[TaskResponse])
+async def get_tasks_by_status(status: str, db: DB):
+    if status not in ("completed", "pending"):
+        raise HTTPException(status_code=404, detail="Недопустимый статус. Используйте completed или pending")
+    result = await db.execute(
+        select(Task).where(Task.completed == (status == "completed")).order_by(Task.id)
+    )
+    today = moscow_today()
+    return [task.to_response(today) for task in result.scalars().all()]
 
 
+@router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+async def create_task(task: TaskCreate, db: DB):
+    today = moscow_today()
+    _, _, quadrant = deadline_values(task.deadline_at, task.is_important, today)
+    new_task = Task(
+        title=task.title,
+        description=task.description,
+        is_important=task.is_important,
+        deadline_at=task.deadline_at,
+        quadrant_at_write=quadrant,
+        completed=False,
+    )
+    db.add(new_task)
+    await db.commit()
+    await db.refresh(new_task)
+    return new_task.to_response(today)
+
+
+# Динамический маршрут находится после /search и /status.
 @router.get("/{task_id}", response_model=TaskResponse)
-async def get_task_by_id(task_id: int) -> dict:
-    return find_task(task_id)
+async def get_task_by_id(task_id: int, db: DB):
+    task = await find_task(db, task_id)
+    return task.to_response()
 
 
 @router.put("/{task_id}", response_model=TaskResponse)
-async def update_task(task_id: int, task_update: TaskUpdate) -> dict:
-    task = find_task(task_id)
-
-    # По методичке PUT обновляет только явно переданные поля.
+async def update_task(task_id: int, task_update: TaskUpdate, db: DB):
+    task = await find_task(db, task_id)
     changes = task_update.model_dump(exclude_unset=True)
     if "completed" in changes:
         set_completion(task, changes.pop("completed"))
-    task.update(changes)
-    if "is_important" in changes or "is_urgent" in changes:
-        task["quadrant"] = database.calculate_quadrant(task["is_important"], task["is_urgent"])
-    return task
+    for field, value in changes.items():
+        setattr(task, field, value)
+    today = moscow_today()
+    _, _, task.quadrant_at_write = deadline_values(task.deadline_at, task.is_important, today)
+    await db.commit()
+    await db.refresh(task)
+    return task.to_response(today)
 
 
 @router.patch("/{task_id}/complete", response_model=TaskResponse)
-async def complete_task(task_id: int) -> dict:
-    task = find_task(task_id)
+async def complete_task(task_id: int, db: DB):
+    task = await find_task(db, task_id)
     set_completion(task, True)
-    return task
+    await db.commit()
+    await db.refresh(task)
+    return task.to_response()
 
 
-@router.delete("/{task_id}", status_code=http_status.HTTP_204_NO_CONTENT,
-               response_class=Response)
-async def delete_task(task_id: int) -> Response:
-    task = find_task(task_id)
-    database.tasks_db.remove(task)
-    # HTTP 204 не содержит тела ответа.
-    return Response(status_code=http_status.HTTP_204_NO_CONTENT)
+@router.delete("/{task_id}", response_model=DeleteResponse, status_code=status.HTTP_200_OK)
+async def delete_task(task_id: int, db: DB):
+    task = await find_task(db, task_id)
+    result = {"message": "Задача успешно удалена", "id": task.id, "title": task.title}
+    await db.delete(task)
+    await db.commit()
+    return result

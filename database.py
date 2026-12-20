@@ -9,21 +9,17 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 )
-from sqlalchemy.orm import DeclarativeBase
+from models import Base, Task
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 
 engine: AsyncEngine | None = None
-async_session_maker: async_sessionmaker[AsyncSession] | None = None
-
-
-class Base(DeclarativeBase):
-    """Базовый класс ORM-моделей."""
+AsyncSessionLocal: async_sessionmaker[AsyncSession] | None = None
 
 
 def get_engine() -> AsyncEngine:
-    global engine, async_session_maker
+    global engine, AsyncSessionLocal
     if engine is not None:
         return engine
 
@@ -75,17 +71,17 @@ def get_engine() -> AsyncEngine:
             "prepared_statement_cache_size": 0,
         },
     )
-    async_session_maker = async_sessionmaker(
-        engine, class_=AsyncSession, expire_on_commit=False, autoflush=False,
+    AsyncSessionLocal = async_sessionmaker(
+        bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False,
     )
     return engine
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Зависимость FastAPI для последующего перевода CRUD на ORM."""
+async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
+    """Фабрика сессии для каждого HTTP-запроса."""
     get_engine()
-    assert async_session_maker is not None
-    async with async_session_maker() as session:
+    assert AsyncSessionLocal is not None
+    async with AsyncSessionLocal() as session:
         try:
             yield session
         except Exception:
@@ -94,16 +90,17 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db() -> None:
-    # Импорт регистрирует Task в metadata до create_all().
-    from models import Task  # noqa: F401
+    # Task импортирован из models, Base.metadata едина.
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY"))
+        # create_all не изменяет существующую таблицу; дедлайн добавляется миграцией.
+        await conn.execute(text("SELECT deadline_at FROM public.tasks LIMIT 0"))
 
 
 async def close_db() -> None:
-    global engine, async_session_maker
+    global engine, AsyncSessionLocal
     if engine is not None:
         await engine.dispose()
         engine = None
-        async_session_maker = None
+        AsyncSessionLocal = None

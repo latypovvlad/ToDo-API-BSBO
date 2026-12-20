@@ -6,6 +6,7 @@ import sys
 from sqlalchemy import text
 
 from database import get_engine, init_db, close_db
+from deadlines import QUADRANTS, deadline_values, moscow_today
 
 
 def explain_error(error: Exception) -> str:
@@ -28,7 +29,7 @@ def explain_error(error: Exception) -> str:
         return "Используйте Session pooler (порт 5432) вместо Transaction pooler."
     if isinstance(original, (TimeoutError, OSError)):
         return "Проверьте интернет, состояние проекта, хост и порт 5432."
-    return "Проверьте настройки Supabase и доступность базы данных."
+    return "Проверьте настройки Supabase, доступность БД и выполнение migrate_deadline.sql."
 
 
 async def test_connection() -> int:
@@ -50,12 +51,13 @@ async def test_connection() -> int:
             count = (await conn.execute(text("SELECT COUNT(*) FROM public.tasks"))).scalar_one()
             print(f"Количество задач в PostgreSQL: {count}")
             if count != 8:
-                print("Примечание: для учебных восьми задач выполните schema_and_seed.sql.")
-            rows = (await conn.execute(text(
-                "SELECT quadrant, COUNT(*) AS total FROM public.tasks "
-                "GROUP BY quadrant ORDER BY quadrant"
-            ))).all()
-            for quadrant, total in rows:
+                print("Примечание: количество записей может меняться после CRUD.")
+            rows = (await conn.execute(text("SELECT deadline_at, is_important FROM public.tasks"))).all()
+            today = moscow_today()
+            totals = {q: 0 for q in QUADRANTS}
+            for deadline, important in rows:
+                totals[deadline_values(deadline, important, today)[2]] += 1
+            for quadrant, total in totals.items():
                 print(f"{quadrant}: {total}")
         print("ВСЕ ПРОВЕРКИ СОЕДИНЕНИЯ ПРОЙДЕНЫ!")
         return 0

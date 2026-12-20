@@ -1,31 +1,18 @@
-# Практика 4 — Supabase PostgreSQL
+# ToDo API 2.0.0 — PostgreSQL и дедлайны
 
-## Что сделано
-- database.py: асинхронный SQLAlchemy engine, AsyncSession, get_db, init_db, dispose.
-- models/task.py: модель ORM Task, таблица public.tasks.
-- schema_and_seed.sql: создание таблицы и 8 задач (4 исходные, 4 новые).
-- test_connection.py: SELECT 1, проверка таблицы и количества задач.
-- .env.example: шаблон без действительных секретов.
-- memory_store.py: прежнее временное хранилище, чтобы CRUD части 3 оставался рабочим.
+Практические работы № 13–14. Автор: Латыпов Владислав Витальевич.
 
-В этой практике выполняется именно подключение и проверка PostgreSQL.
-Переведение CRUD-эндпоинтов на ORM будет отдельным этапом: они пока читают
-memory_store.py, а облачное соединение проверяется test_connection.py.
-Поэтому API показывает 4 исходные задачи, а облачная таблица после SQL-скрипта — 8.
+## Подготовка Supabase
 
-## Supabase
-1. Откройте https://supabase.com/dashboard, создайте учебный проект.
-2. SQL Editor -> New query. Откройте schema_and_seed.sql, вставьте содержимое
-   и нажмите Run. Проверьте Table Editor -> tasks: 8 строк.
-3. Dashboard -> Connect -> Session pooler -> URI. Копируйте точный хост,
-   логин, порт 5432 и имя БД. Вместо [YOUR-PASSWORD] подставьте пароль базы
-   данных (не API key и не пароль аккаунта). Если пароль содержит @:#%,
-   используйте percent encoding либо отдельную DATABASE_PASSWORD в .env.
-4. Для шифрованного соединения используется DB_SSL_MODE=require.
-   Для проверки подлинности сервера рекомендуется verify-full с корневым
-   сертификатом Supabase, сохраненным локально (DB_SSL_ROOT_CERT).
+1. Разбудите прежний проект Supabase, если он был приостановлен.
+2. Если это новая БД, выполните schema_and_seed.sql (восемь учебных задач).
+   Для существующего проекта этот скрипт повторно не требуется.
+3. В SQL Editor выполните migrate_deadline.sql: добавляется deadline_at DATE,
+   существующие строки и данные не удаляются. Старые сроки NULL.
+4. Скопируйте Session pooler URI из Dashboard Connect в .env.
+   .env.example содержит только шаблон. Пароли не публикуйте.
+5. Установите зависимости:
 
-## Локальный запуск (PowerShell)
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
@@ -33,100 +20,52 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Заполните .env. Не показывайте пароль на скриншотах. Затем:
+Если .env уже есть, НЕ перезаписывайте его. Обновите параметры только при необходимости.
+Изменение .env: DATABASE_URL, DATABASE_PASSWORD, DB_SSL_MODE (require или verify-full).
+В случае verify-full укажите путь к корневому сертификату в DB_SSL_ROOT_CERT.
+Используется единый Base в models/base.py, SQLAlchemy 2.0, get_async_session.
+
 ```powershell
 python test_connection.py
-```
-
-Ожидается SELECT 1 = 1, 8 строк, по 2 на Q1–Q4.
-Это ожидаемый результат, а не подтверждение фактического запуска.
-
-## Ошибки
-- getaddrinfo / connection timeout: точный Session pooler, интернет, порт 5432.
-- password authentication failed: проверьте пароль базы, полный логин,
-  URL-encoding либо DATABASE_PASSWORD.
-- Tenant or user not found: скопируйте точный регион/хост/имя из Dashboard.
-- Ошибка SSL: проверьте действующий сертификат и правильный режим.
-- prepared statement: предпочтителен Session pooler вместо Transaction pooler.
-- SQLAlchemy или asyncpg не найдены: активируйте venv и установите requirements.
-- 0 или 4 задачи в облаке: выполните schema_and_seed.sql и проверьте проект.
-
-Гит-публикация в этой части не обязательна. .env никогда не загружать в Git.
-
-
-# ToDo API — Матрица Эйзенхауэра (часть 3)
-
-Учебный REST API, автор Латыпов Владислав Витальевич, студент 4 курса ИТ.
-В третьей практике реализованы CRUD, Pydantic, версия API, общая база в памяти
-и независимый роутер статистики.
-
-## Запуск
-
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 python -m uvicorn main:app --reload
 ```
 
-Swagger: http://127.0.0.1:8000/docs
-ReDoc: http://127.0.0.1:8000/redoc
+Swagger: http://127.0.0.1:8000/docs. Health: http://127.0.0.1:8000/health.
 
-## Структура проекта
+## API
 
-- main.py — создание FastAPI и prefix=/api/v1.
-- memory_store.py — общее хранилище tasks_db и вычисление квадранта.
-- routers/tasks.py — CRUD, поиск и фильтрация.
-- routers/stats.py — отдельный роутер /stats.
-- schemas.py — TaskBase, TaskCreate, TaskUpdate, TaskResponse и обертки ответов.
-- test_main.py — автоматические тесты.
-- ToDo_Part3.postman_collection.json — 50 запросов с тестами HTTP-кодов и данных.
-- requests.http — примеры ожидаемых запросов и ответов.
+| Метод | Путь | Успех |
+|---|---|---|
+| GET | / | 200 |
+| GET | /health | 200 / 503 при сбое |
+| GET | /api/v2/tasks | 200, массив |
+| GET | /api/v2/tasks/quadrant/{quadrant} | 200 |
+| GET | /api/v2/tasks/status/{status} | 200 |
+| GET | /api/v2/tasks/search?q=проект | 200 |
+| GET | /api/v2/tasks/{id} | 200 |
+| POST | /api/v2/tasks | 201 |
+| PUT | /api/v2/tasks/{id} | 200 |
+| PATCH | /api/v2/tasks/{id}/complete | 200 |
+| DELETE | /api/v2/tasks/{id} | 200, id/title/message |
+| GET | /api/v2/stats | 200 |
+| GET | /api/v2/stats/deadlines | 200, массив pending-задач |
 
-## Методы
+POST требует title, is_important и deadline_at (YYYY-MM-DD).
+is_urgent не принимается от клиента: лишнее поле вызывает 422.
+Дни = (deadline_at − текущая дата Europe/Moscow).days.
+Отрицательный остаток — просрочено; <=3 — срочно, >3 — не срочно.
+Legacy NULL → дни null, не срочно. Не заполняем неизвестные сроки.
+В ORM нет mapped-колонки is_urgent; старый столбец БД сохраняется для
+обратной совместимости. Старый NOT NULL quadrant хранит снимок на момент записи.
+Ответы, фильтрация и статистика вычисляют актуальный квадрант, даже после полуночи.
+Удаление возвращает 200 по новой методичке, GET списков — массивы.
+При ошибке СУБД заявка откатывается, детали подключения не возвращаются клиенту.
 
-| Method | Path | Успех | Ошибки |
-|---|---|---|---|
-| GET | / | 200 | 405 неверный метод |
-| GET | /api/v1/tasks | 200 | 405 неверный метод |
-| GET | /api/v1/tasks/quadrant/{quadrant} | 200 | 400 |
-| GET | /api/v1/tasks/status/{status} | 200 | 404 |
-| GET | /api/v1/tasks/search?q=проект | 200 | 404, 422 |
-| GET | /api/v1/tasks/{task_id} | 200 | 404, 422 |
-| POST | /api/v1/tasks | 201 | 422 |
-| PUT | /api/v1/tasks/{task_id} | 200 | 404, 422 |
-| PATCH | /api/v1/tasks/{task_id}/complete | 200 | 404, 422 |
-| DELETE | /api/v1/tasks/{task_id} | 204 без тела | 404, 422 |
-| GET | /api/v1/stats | 200 | 405 неверный метод |
-
-## Валидация
-
-Название: 3–100 символов после удаления внешних пробелов, описание:
-до 500 символов, необязательное. is_important и is_urgent обязательны;
-Pydantic преобразует строки "True"/"False" согласно методичке.
-Действительно неверное значение (например, "not-a-boolean") и лишние
-поля отклоняются с HTTP 422. completed, created_at и quadrant
-формируются сервером. PUT частично обновляет поля (exclude_unset=True),
-как в методичке. Дата completed_at фиксируется на переходе в completed,
-сбрасывается при возвращении в pending. Повторное завершение не изменяет дату.
-После перезапуска приложения восстанавливаются четыре исходные учебные записи.
-
-Пример POST: {"title":"Сделать практическую 2","description":"Реализовать CRUD","is_important":"True","is_urgent":"False"}.
-
-## Постман
-
-1. Запустите Uvicorn. Начните с чистого состояния (4 задачи).
-2. Откройте локальный Postman, Import → выберите ToDo_Part3.postman_collection.json.
-3. Запустите коллекцию в Runner один раз, строго в исходном порядке.
-   Переменные primary_id, secondary_id, third_id заполняются автоматически.
-4. Проверьте Test Results каждого запроса; ожидаемые 400, 404, 422
-   и 405 считаются успешно проверенными отрицательными сценариями.
-5. Сделайте скриншоты запросов, URL, response и общего результата Runner.
-6. Для повторного прохода перезапустите Uvicorn.
-
-## Автотесты
-
-```powershell
-python -m unittest -v
-```
+## Тестирование
+- ToDo_Part5.postman_collection.json: 42 последовательных запроса, динамические
+  дедлайны в московском часовом поясе, ID тестовых задач сохраняются в переменные.
+  Коллекция создаёт временные задачи и удаляет их в конце.
+- python -m unittest -v: изолированные тесты с SQLite, НЕ подключаются к облаку.
+- Фактическую проверку облачной БД выполнить через test_connection и Swagger/Postman.
+- Посмотреть Table Editor -> tasks и Observatory/Reports в Supabase с учётом доступности тарифа.
 
