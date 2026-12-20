@@ -15,7 +15,7 @@ class TaskBase(BaseModel):
 
 
 class TaskCreate(TaskBase):
-    deadline_at: date
+    deadline_at: date | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -26,7 +26,7 @@ class TaskUpdate(BaseModel):
     deadline_at: date | None = None
     completed: bool | None = None
 
-    @field_validator("title", "is_important", "deadline_at", "completed")
+    @field_validator("title", "is_important", "completed")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -39,6 +39,7 @@ class TaskResponse(TaskBase):
     deadline_at: date | None
     is_urgent: bool
     days_until_deadline: int | None
+    status_message: str
     quadrant: Literal["Q1", "Q2", "Q3", "Q4"]
     completed: bool
     created_at: datetime
@@ -59,7 +60,7 @@ class DeadlineStatsItem(BaseModel):
     days_until_deadline: int | None
 
 
-class DeleteResponse(BaseModel):
+class DeleteResponse(TaskResponse):
     message: str
     id: int
     title: str

@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_async_session
-from deadlines import QUADRANTS, deadline_values, moscow_today
+from deadlines import MOSCOW, QUADRANTS, deadline_values, moscow_today
 from models import Task
 from schemas import StatsResponse, DeadlineStatsItem
 
@@ -41,3 +41,25 @@ async def get_deadline_stats(db: DB):
          "days_until_deadline": deadline_values(t.deadline_at, t.is_important, today)[0]}
         for t in result.scalars().all()
     ]
+
+
+@router.get("/timing")
+async def timing(db: DB):
+    today = moscow_today()
+    result = await db.execute(select(Task).where(Task.deadline_at.is_not(None)))
+    counts = dict(completed_on_time=0, completed_late=0,
+                  on_plan_pending=0, overdue_pending=0)
+    for task in result.scalars():
+        if task.completed:
+            if task.completed_at is None:
+                continue
+            when = task.completed_at
+            if when.tzinfo is None:
+                from datetime import timezone
+                when = when.replace(tzinfo=timezone.utc)
+            on_time = when.astimezone(MOSCOW).date() <= task.deadline_at
+            key = "completed_on_time" if on_time else "completed_late"
+        else:
+            key = "overdue_pending" if task.deadline_at < today else "on_plan_pending"
+        counts[key] += 1
+    return counts

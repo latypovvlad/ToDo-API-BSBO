@@ -19,3 +19,15 @@ def deadline_values(deadline: date | None, is_important: bool, today: date):
         (False, False): "Q4",
     }[(is_important, urgent)]
     return days, urgent, quadrant
+
+
+def status_message(days, completed):
+    if completed:
+        return "Задача выполнена"
+    if days is None:
+        return "Дедлайн не задан"
+    if days < 0:
+        return f"Просрочено на {abs(days)} дн."
+    if days == 0:
+        return "Срок истекает сегодня"
+    return f"До срока осталось {days} дн."

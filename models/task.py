@@ -4,7 +4,7 @@ from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
-from deadlines import deadline_values, moscow_today
+from deadlines import deadline_values, moscow_today, status_message
 
 
 class Task(Base):
@@ -18,6 +18,7 @@ class Task(Base):
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_important: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    is_urgent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # Старый столбец quadrant сохраняется для совместимости схемы.
     # Значение в API вычисляется заново при каждом чтении.
     quadrant_at_write: Mapped[str] = mapped_column("quadrant", String(2), nullable=False)
@@ -37,6 +38,7 @@ class Task(Base):
             "deadline_at": self.deadline_at,
             "is_urgent": urgent,
             "days_until_deadline": days,
+            "status_message": status_message(days, self.completed),
             "quadrant": quadrant,
             "completed": self.completed,
             "created_at": self.created_at,

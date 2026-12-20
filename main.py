@@ -7,19 +7,24 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from database import init_db, close_db, get_engine
 from routers import tasks, stats
+from scheduler import start_scheduler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print("Запуск приложения...")
+    timer = None
     try:
         await init_db()
+        timer = start_scheduler()
         print("PostgreSQL подключена, приложение готово!")
         yield
     except SQLAlchemyError:
         print("Ошибка БД. Проверьте .env, доступность Supabase и migrate_deadline.sql.")
         raise RuntimeError("Не удалось выполнить операции PostgreSQL.") from None
     finally:
+        if timer is not None:
+            timer.shutdown(wait=False)
         await close_db()
         print("Остановка приложения; соединения закрыты.")
 
@@ -27,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="ToDo лист API",
     description="Управление задачами по матрице Эйзенхауэра и дедлайнам",
-    version="2.0.0",
+    version="2.1.0",
     contact={"name": "Латыпов Владислав Витальевич"},
     lifespan=lifespan,
 )

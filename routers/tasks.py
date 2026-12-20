@@ -92,12 +92,13 @@ async def get_tasks_by_status(status: str, db: DB):
 @router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 async def create_task(task: TaskCreate, db: DB):
     today = moscow_today()
-    _, _, quadrant = deadline_values(task.deadline_at, task.is_important, today)
+    _, urgent, quadrant = deadline_values(task.deadline_at, task.is_important, today)
     new_task = Task(
         title=task.title,
         description=task.description,
         is_important=task.is_important,
         deadline_at=task.deadline_at,
+        is_urgent=urgent,
         quadrant_at_write=quadrant,
         completed=False,
     )
@@ -105,6 +106,13 @@ async def create_task(task: TaskCreate, db: DB):
     await db.commit()
     await db.refresh(new_task)
     return new_task.to_response(today)
+
+
+@router.get("/today", response_model=list[TaskResponse])
+async def due_today(db: DB):
+    today = moscow_today()
+    result = await db.execute(select(Task).where(Task.deadline_at == today).order_by(Task.id))
+    return [task.to_response(today) for task in result.scalars()]
 
 
 # Динамический маршрут находится после /search и /status.
@@ -123,7 +131,7 @@ async def update_task(task_id: int, task_update: TaskUpdate, db: DB):
     for field, value in changes.items():
         setattr(task, field, value)
     today = moscow_today()
-    _, _, task.quadrant_at_write = deadline_values(task.deadline_at, task.is_important, today)
+    _, task.is_urgent, task.quadrant_at_write = deadline_values(task.deadline_at, task.is_important, today)
     await db.commit()
     await db.refresh(task)
     return task.to_response(today)
@@ -141,7 +149,7 @@ async def complete_task(task_id: int, db: DB):
 @router.delete("/{task_id}", response_model=DeleteResponse, status_code=status.HTTP_200_OK)
 async def delete_task(task_id: int, db: DB):
     task = await find_task(db, task_id)
-    result = {"message": "Задача успешно удалена", "id": task.id, "title": task.title}
+    result = {"message": "Задача успешно удалена", **task.to_response()}
     await db.delete(task)
     await db.commit()
     return result

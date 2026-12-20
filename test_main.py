@@ -65,7 +65,7 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
 
     async def test_root_and_health(self):
         response = await self.client.get("/")
-        self.assertEqual(response.json()["version"], "2.0.0")
+        self.assertEqual(response.json()["version"], "2.1.0")
         with patch("main.get_engine", return_value=self.engine):
             response = await self.client.get("/health")
             self.assertEqual(response.status_code, 200)
@@ -95,10 +95,10 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/api/v2/tasks/999")).status_code, 404)
 
     async def test_post_validation(self):
-        for body in ({"title":"No deadline","is_important":True},
+        for body in (
                      {**self.payload(),"deadline_at":"invalid"},
                      {**self.payload(),"is_urgent":True},
-                     {**self.payload(),"deadline_at":None}):
+):
             with self.subTest(body=body):
                 self.assertEqual((await self.client.post("/api/v2/tasks",json=body)).status_code, 422)
 
@@ -126,7 +126,7 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.json()["quadrant"],"Q4")
         self.assertEqual(response.json()["days_until_deadline"],7)
-        self.assertEqual((await self.client.put(f"/api/v2/tasks/{task['id']}",json={"deadline_at":None})).status_code,422)
+        self.assertEqual((await self.client.put(f"/api/v2/tasks/{task['id']}",json={"deadline_at":None})).status_code,200)
         self.assertEqual((await self.client.put("/api/v2/tasks/999",json={"title":"New title"})).status_code,404)
 
     async def test_patch_and_deadline_stats(self):
@@ -153,6 +153,21 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json()["id"],task["id"])
         self.assertEqual((await self.client.delete(f"/api/v2/tasks/{task['id']}")).status_code,404)
         self.assertEqual((await self.client.get("/api/v2/stats")).json()["total_tasks"],1)
+
+
+    async def test_timing(self):
+        for d in [0, 5, -1, -2]:
+            task = await self.create(d)
+            if d in (5, -2):
+                await self.client.patch(f"/api/v2/tasks/{task['id']}/complete")
+        self.assertEqual(len((await self.client.get("/api/v2/tasks/today")).json()), 1)
+        counts = (await self.client.get("/api/v2/stats/timing")).json()
+        self.assertEqual(sorted(counts.values()), [1, 1, 1, 1])
+
+    async def test_recalc(self):
+        from scheduler import update_task_urgency
+        self.assertEqual(await update_task_urgency(self.factory), 1)
+        self.assertEqual(await update_task_urgency(self.factory), 0)
 
 
 if __name__ == "__main__":

@@ -94,6 +94,7 @@ async def init_db() -> None:
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY"))
+        await conn.execute(text("ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS is_urgent BOOLEAN NOT NULL DEFAULT FALSE"))
         # create_all не изменяет существующую таблицу; дедлайн добавляется миграцией.
         await conn.execute(text("SELECT deadline_at FROM public.tasks LIMIT 0"))
 
