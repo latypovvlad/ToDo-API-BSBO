@@ -1,107 +1,304 @@
-### 1. Ожидаемый HTTP 200
+### 1. Информация API — HTTP 200
 GET http://127.0.0.1:8000/
 Accept: application/json
 
-### 2. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks
+### 2. Все задачи — исходное состояние — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks
 Accept: application/json
 
-### 3. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/quadrant/Q1
+### 3. Квадрант Q1 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/quadrant/Q1
 Accept: application/json
 
-### 4. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/quadrant/Q2
+### 4. Квадрант Q2 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/quadrant/Q2
 Accept: application/json
 
-### 5. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/quadrant/Q3
+### 5. Квадрант Q3 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/quadrant/Q3
 Accept: application/json
 
-### 6. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/quadrant/Q4
+### 6. Квадрант Q4 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/quadrant/Q4
 Accept: application/json
 
-### 7. Ожидаемый HTTP 400
-GET http://127.0.0.1:8000/tasks/quadrant/Q7
+### 7. Неверный квадрант Q7 — HTTP 400
+GET http://127.0.0.1:8000/api/v1/tasks/quadrant/Q7
 Accept: application/json
 
-### 8. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/1
+### 8. Статус completed — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/status/completed
 Accept: application/json
 
-### 9. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/2
+### 9. Статус pending — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/status/pending
 Accept: application/json
 
-### 10. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/3
+### 10. Неверный статус — HTTP 404
+GET http://127.0.0.1:8000/api/v1/tasks/status/unknown
 Accept: application/json
 
-### 11. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/4
+### 11. Поиск проект — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/search?q=%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82
 Accept: application/json
 
-### 12. Ожидаемый HTTP 404
-GET http://127.0.0.1:8000/tasks/999
+### 12. Поиск сериал — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/search?q=%D1%81%D0%B5%D1%80%D0%B8%D0%B0%D0%BB
 Accept: application/json
 
-### 13. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/stats
+### 13. Поиск лекция — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/search?q=%D0%BB%D0%B5%D0%BA%D1%86%D0%B8%D1%8F
 Accept: application/json
 
-### 14. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/status/completed
+### 14. Короткий поиск — HTTP 422
+GET http://127.0.0.1:8000/api/v1/tasks/search?q=a
 Accept: application/json
 
-### 15. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/status/pending
+### 15. Поиск без совпадений — HTTP 404
+GET http://127.0.0.1:8000/api/v1/tasks/search?q=nonexistent
 Accept: application/json
 
-### 16. Ожидаемый HTTP 404
-GET http://127.0.0.1:8000/tasks/status/unknown
+### 16. Пропущен q — HTTP 422
+GET http://127.0.0.1:8000/api/v1/tasks/search
 Accept: application/json
 
-### 17. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/search?q=%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82
+### 17. Задача 1 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/1
 Accept: application/json
 
-### 18. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/search?q=%D1%81%D0%B5%D1%80%D0%B8%D0%B0%D0%BB
+### 18. Задача 2 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/2
 Accept: application/json
 
-### 19. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/search?q=%D0%BB%D0%B5%D0%BA%D1%86%D0%B8%D1%8F
+### 19. Задача 3 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/3
 Accept: application/json
 
-### 20. Ожидаемый HTTP 422
-GET http://127.0.0.1:8000/tasks/search?q=a
+### 20. Задача 4 — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/4
 Accept: application/json
 
-### 21. Ожидаемый HTTP 201
-POST http://127.0.0.1:8000/tasks
+### 21. Задача отсутствует — HTTP 404
+GET http://127.0.0.1:8000/api/v1/tasks/999
+Accept: application/json
+
+### 22. Некорректный тип ID — HTTP 422
+GET http://127.0.0.1:8000/api/v1/tasks/abc
+Accept: application/json
+
+### 23. Статистика до CRUD — HTTP 200
+GET http://127.0.0.1:8000/api/v1/stats
+Accept: application/json
+
+### 24. Неверный HTTP-метод статистики — HTTP 405
+POST http://127.0.0.1:8000/api/v1/stats
+Accept: application/json
+
+### 25. Неверный HTTP-метод корня — HTTP 405
+POST http://127.0.0.1:8000/
+Accept: application/json
+
+### 26. POST — отсутствуют обязательные поля — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
 Accept: application/json
 Content-Type: application/json
 
 {
-  "title": "Новая задача",
-  "description": "Подготовить доклад",
-  "is_important": true,
-  "is_urgent": false,
-  "is_completed": false
+  "description": "Забыли название",
+  "quadrant": "Q1"
 }
 
-### 22. Ожидаемый HTTP 422
-POST http://127.0.0.1:8000/tasks
+### 27. POST — пустое название — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
 Accept: application/json
 Content-Type: application/json
 
 {
   "title": "",
-  "is_important": "yes",
+  "is_important": true,
+  "is_urgent": false
+}
+
+### 28. POST — название 1 символ — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "А",
+  "is_important": true,
+  "is_urgent": false
+}
+
+### 29. POST — название 101 символ — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "is_important": true,
+  "is_urgent": false
+}
+
+### 30. POST — неверный тип важности — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Новая задача",
+  "is_important": "not-a-boolean",
+  "is_urgent": false
+}
+
+### 31. POST — лишнее поле — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Новая задача",
+  "is_important": true,
+  "is_urgent": false,
   "wrong_field": 123
 }
 
-### 23. Ожидаемый HTTP 200
-GET http://127.0.0.1:8000/tasks/stats
+### 32. POST — слишком длинное описание — HTTP 422
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Длинное описание",
+  "description": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "is_important": true,
+  "is_urgent": false
+}
+
+### 33. POST — валидный из методички — HTTP 201
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Сделать практическую 2",
+  "description": "Реализовать CRUD",
+  "is_important": "True",
+  "is_urgent": "False"
+}
+
+### 34. POST — без description — HTTP 201
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Прочитать лекцию",
+  "is_important": true,
+  "is_urgent": true
+}
+
+### 35. POST — еще одна задача — HTTP 201
+POST http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Проверить интеграцию",
+  "description": "Проверка",
+  "is_important": false,
+  "is_urgent": true
+}
+
+### 36. Все задачи после создания — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks
+Accept: application/json
+
+### 37. Получение созданной задачи — HTTP 200
+GET http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+
+### 38. PUT — изменить поля и квадрант — HTTP 200
+PUT http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Обновленная задача",
+  "is_important": false,
+  "is_urgent": true
+}
+
+### 39. PUT — ошибка валидации — HTTP 422
+PUT http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "А"
+}
+
+### 40. PUT — неверный тип — HTTP 422
+PUT http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+Content-Type: application/json
+
+{
+  "is_urgent": "wrong"
+}
+
+### 41. PUT — явный null обязательного поля — HTTP 422
+PUT http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": null
+}
+
+### 42. PUT — ID отсутствует — HTTP 404
+PUT http://127.0.0.1:8000/api/v1/tasks/999
+Accept: application/json
+Content-Type: application/json
+
+{
+  "title": "Новая задача"
+}
+
+### 43. PATCH — завершить задачу — HTTP 200
+PATCH http://127.0.0.1:8000/api/v1/tasks/5/complete
+Accept: application/json
+
+### 44. PATCH — повтор без сброса даты — HTTP 200
+PATCH http://127.0.0.1:8000/api/v1/tasks/5/complete
+Accept: application/json
+
+### 45. PATCH — неизвестная задача — HTTP 404
+PATCH http://127.0.0.1:8000/api/v1/tasks/999/complete
+Accept: application/json
+
+### 46. PUT — вернуть статус pending — HTTP 200
+PUT http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+Content-Type: application/json
+
+{
+  "completed": false
+}
+
+### 47. DELETE — удалить задачу — HTTP 204
+DELETE http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+
+### 48. GET — удаленная задача — HTTP 404
+GET http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+
+### 49. DELETE — повторное удаление — HTTP 404
+DELETE http://127.0.0.1:8000/api/v1/tasks/5
+Accept: application/json
+
+### 50. Статистика после CRUD — HTTP 200
+GET http://127.0.0.1:8000/api/v1/stats
 Accept: application/json

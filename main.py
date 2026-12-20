@@ -3,14 +3,14 @@ from routers import stats, tasks
 
 app = FastAPI(
     title="ToDo API — Матрица Эйзенхауэра",
-    description="API для получения, создания и анализа учебных задач.",
-    version="1.1.0",
+    description="CRUD API для управления задачами и просмотра статистики.",
+    version="1.2.0",
     contact={"name": "Латыпов Владислав Витальевич"},
 )
 
-# Точный путь /tasks/stats подключается раньше /tasks/{task_id}.
-app.include_router(stats.router)
-app.include_router(tasks.router)
+# Единый версионированный префикс API.
+app.include_router(tasks.router, prefix="/api/v1")
+app.include_router(stats.router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Информация"], summary="Информация об API")
