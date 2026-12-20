@@ -95,6 +95,13 @@ async def init_db() -> None:
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY"))
         await conn.execute(text("ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS is_urgent BOOLEAN NOT NULL DEFAULT FALSE"))
+        await conn.execute(text("ALTER TABLE public.users ENABLE ROW LEVEL SECURITY"))
+        await conn.execute(text(
+            "ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES public.users(id)"
+        ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_public_tasks_user_id ON public.tasks(user_id)"
+        ))
         # create_all не изменяет существующую таблицу; дедлайн добавляется миграцией.
         await conn.execute(text("SELECT deadline_at FROM public.tasks LIMIT 0"))
 

@@ -35,6 +35,7 @@ class TaskUpdate(BaseModel):
 
 
 class TaskResponse(TaskBase):
+    user_id: int | None
     id: int
     deadline_at: date | None
     is_urgent: bool

@@ -1,6 +1,6 @@
-# ToDo API • планирование задач
+# ToDo API • многопользовательский планировщик
 
-Латыпов Владислав Витальевич. Практика № 15.
+Латыпов Владислав Витальевич. Практика № 16.
 
 ## Установка
 
@@ -14,6 +14,8 @@ Copy-Item .env.example .env
 ```
 
 Укажите в локальном .env строку PostgreSQL из Supabase Connect (Session pooler, порт 5432).
+Сгенерируйте ключ командой `python -c "import secrets;print(secrets.token_hex(32))"`
+и сохраните его в SECRET_KEY в том же .env. Не публикуйте этот файл.
 При наличии старой таблицы без deadline_at примените migrate_deadline.sql в SQL Editor.
 Для пустой базы таблицы создаются при запуске. Тестовые записи необязательны.
 
@@ -24,6 +26,32 @@ python -m uvicorn main:app
 ```
 
 Swagger UI доступен по http://127.0.0.1:8000/docs. Проверка связи — GET /health.
+
+## Пользователи и права
+
+1. Создайте две учётные записи через POST /api/v2/auth/register.
+   Передайте nickname, email и password (8–128 символов).
+2. В Swagger нажмите Authorize, введите email в поле username и пароль.
+   Вход выполняется через POST /api/v2/auth/login. GET /api/v2/auth/me показывает профиль.
+3. Для назначения администратора в SQL Editor замените адрес на адрес второй записи
+   и проверьте, что обновляется ровно один пользователь.
+
+```sql
+UPDATE public.users SET role = 'ADMIN' WHERE email = 'admin@example.com' RETURNING id;
+```
+
+4. Старые задачи без владельца доступны для чтения администратору.
+   Для привязки укажите проверенные ID задач и существующий email вместо примеров.
+
+```sql
+UPDATE public.tasks t SET user_id = u.id FROM public.users u
+WHERE t.user_id IS NULL AND u.email = 'student@example.com' AND t.id IN (1,2);
+```
+
+5. USER видит только свои данные. ADMIN читает все задачи и статистику,
+   а также GET /api/v2/admin/users со счётчиками. Обе роли пишут только свои задачи.
+6. PATCH /api/v2/auth/change-password принимает old_password и new_password.
+   После смены пароля нужен новый вход. Срок действия JWT составляет 30 минут.
 
 ## Задачи и статистика
 

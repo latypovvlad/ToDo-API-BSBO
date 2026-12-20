@@ -1,3 +1,5 @@
+from sqlalchemy import ForeignKey
+from sqlalchemy.orm import relationship
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Integer, String, Text, func, text
@@ -15,6 +17,9 @@ class Task(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("public.users.id"), index=True, nullable=True)
+    owner = relationship("User", back_populates="tasks")
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_important: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
@@ -32,6 +37,7 @@ class Task(Base):
         days, urgent, quadrant = deadline_values(self.deadline_at, self.is_important, now)
         return {
             "id": self.id,
+            "user_id": self.user_id,
             "title": self.title,
             "description": self.description,
             "is_important": self.is_important,

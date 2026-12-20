@@ -1,22 +1,19 @@
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter
 
-from database import get_async_session
+from dependencies import Current, DB, visible
 from deadlines import MOSCOW, QUADRANTS, deadline_values, moscow_today
 from models import Task
 from schemas import StatsResponse, DeadlineStatsItem
 
 router = APIRouter(prefix="/stats", tags=["Статистика"])
-DB = Annotated[AsyncSession, Depends(get_async_session)]
+
 
 
 @router.get("", response_model=StatsResponse)
-async def get_tasks_stats(db: DB):
+async def get_tasks_stats(db: DB, user: Current):
     today = moscow_today()
-    result = await db.execute(select(Task))
+    result = await db.execute(visible(user))
     tasks = result.scalars().all()
     by_quadrant = {q: 0 for q in QUADRANTS}
     by_status = {"completed": 0, "pending": 0}
@@ -28,10 +25,10 @@ async def get_tasks_stats(db: DB):
 
 
 @router.get("/deadlines", response_model=list[DeadlineStatsItem])
-async def get_deadline_stats(db: DB):
+async def get_deadline_stats(db: DB, user: Current):
     today = moscow_today()
     result = await db.execute(
-        select(Task).where(Task.completed.is_(False)).order_by(
+        visible(user).where(Task.completed.is_(False)).order_by(
             Task.deadline_at.asc().nulls_last(), Task.id
         )
     )
@@ -44,9 +41,9 @@ async def get_deadline_stats(db: DB):
 
 
 @router.get("/timing")
-async def timing(db: DB):
+async def timing(db: DB, user: Current):
     today = moscow_today()
-    result = await db.execute(select(Task).where(Task.deadline_at.is_not(None)))
+    result = await db.execute(visible(user).where(Task.deadline_at.is_not(None)))
     counts = dict(completed_on_time=0, completed_late=0,
                   on_plan_pending=0, overdue_pending=0)
     for task in result.scalars():

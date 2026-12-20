@@ -9,7 +9,9 @@ from sqlalchemy.pool import StaticPool
 from database import get_async_session
 from deadlines import deadline_values, moscow_today
 from main import app
-from models import Base, Task
+from models import Base, Task, User, UserRole
+from auth_utils import access_token
+import os, secrets
 
 
 class TestDeadlineRules(unittest.TestCase):
@@ -32,6 +34,9 @@ class TestDeadlineRules(unittest.TestCase):
 
 class TestAPI(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        env = patch.dict(os.environ, {"SECRET_KEY":secrets.token_hex(32)})
+        env.start()
+        self.addCleanup(env.stop)
         # Тестовая БД SQLite, не облачная БД пользователя.
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:",
             poolclass=StaticPool, execution_options={"schema_translate_map":{"public":None}})
@@ -40,7 +45,12 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
         self.factory = async_sessionmaker(self.engine, expire_on_commit=False)
         self.today = moscow_today()
         async with self.factory() as db:
-            db.add(Task(title="Alpha legacy task", description=None, is_important=True,
+            first = User(nickname="student",email="first@example.com",hashed_password="unused")
+            second = User(nickname="teacher",email="second@example.com",hashed_password="unused",
+                          role=UserRole.ADMIN)
+            db.add_all([first, second])
+            await db.flush()
+            db.add(Task(user_id=first.id, title="Alpha legacy task", description=None, is_important=True,
                 quadrant_at_write="Q1", deadline_at=None, completed=False))
             await db.commit()
         async def override():
@@ -48,6 +58,8 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
                 yield db
         app.dependency_overrides[get_async_session] = override
         self.client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+        self.client.headers["Authorization"] = "Bearer " + access_token(first)
+        self.admin = {"Authorization": "Bearer " + access_token(second)}
 
     async def asyncTearDown(self):
         app.dependency_overrides.clear()
@@ -65,7 +77,7 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
 
     async def test_root_and_health(self):
         response = await self.client.get("/")
-        self.assertEqual(response.json()["version"], "2.1.0")
+        self.assertEqual(response.json()["version"], "2.2.0")
         with patch("main.get_engine", return_value=self.engine):
             response = await self.client.get("/health")
             self.assertEqual(response.status_code, 200)
@@ -168,6 +180,44 @@ class TestAPI(unittest.IsolatedAsyncioTestCase):
         from scheduler import update_task_urgency
         self.assertEqual(await update_task_urgency(self.factory), 1)
         self.assertEqual(await update_task_urgency(self.factory), 0)
+
+
+    async def test_access(self):
+        t = "/api/v2/tasks"
+        adm = "/api/v2/admin/users"
+        self.assertEqual((await self.client.get(adm)).status_code, 403)
+        rows = (await self.client.get(adm, headers=self.admin)).json()
+        self.assertEqual([r["task_count"] for r in rows], [1, 0])
+        self.assertNotIn("hashed_password", rows[0])
+        self.assertEqual((await self.client.delete(t+"/1", headers=self.admin)).status_code,404)
+        item = (await self.client.post(t,json=self.payload(0),headers=self.admin)).json()
+        self.assertEqual((await self.client.get(f"{t}/{item['id']}")).status_code,404)
+        self.assertEqual((await self.client.get(t+"/today")).json(), [])
+        self.assertEqual(len((await self.client.get(t+"/today",headers=self.admin)).json()),1)
+        for headers, count in [({},1),(self.admin,2)]:
+            data = (await self.client.get("/api/v2/stats", headers=headers)).json()
+            self.assertEqual(data["total_tasks"], count)
+        self.client.headers.clear()
+        self.assertEqual((await self.client.get(t)).status_code,401)
+
+    async def test_change_password(self):
+        path="/api/v2/auth/"
+        password = secrets.token_urlsafe(16)
+        new = secrets.token_urlsafe(16)
+        body = {"nickname":"tester","email":"tester@example.com","password":password}
+        self.assertEqual((await self.client.post(path+"register",json=body)).status_code,201)
+        self.assertEqual((await self.client.post(path+"register",json=body)).status_code,400)
+        form = {"username":body["email"],"password":password}
+        jwt = (await self.client.post(path+"login",data=form)).json()["access_token"]
+        self.client.headers["Authorization"] = "Bearer "+jwt
+        for old,code in [("wrong",400),(password,200)]:
+            result=await self.client.patch(path+"change-password",
+                json={"old_password":old,"new_password":new})
+            self.assertEqual(result.status_code,code)
+        self.assertEqual((await self.client.get(path+"me")).status_code,401)
+        self.assertEqual((await self.client.post(path+"login",data=form)).status_code,401)
+        form["password"]=new
+        self.assertEqual((await self.client.post(path+"login",data=form)).status_code,200)
 
 
 if __name__ == "__main__":
