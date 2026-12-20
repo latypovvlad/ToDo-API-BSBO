@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-import database
+import memory_store as database
 from schemas import StatsResponse
 
 router = APIRouter(prefix="/stats", tags=["Статистика"])

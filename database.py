@@ -1,50 +1,109 @@
-from datetime import datetime, timezone
+import os
+import ssl
+from pathlib import Path
+from typing import AsyncGenerator
 
-QUADRANTS = ("Q1", "Q2", "Q3", "Q4")
-STATUSES = ("completed", "pending")
+from dotenv import load_dotenv
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+)
+from sqlalchemy.orm import DeclarativeBase
 
+ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
 
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def calculate_quadrant(is_important: bool, is_urgent: bool) -> str:
-    return {
-        (True, True): "Q1",
-        (True, False): "Q2",
-        (False, True): "Q3",
-        (False, False): "Q4",
-    }[(is_important, is_urgent)]
-
-
-def make_initial_tasks() -> list[dict]:
-    now = utc_now()
-    rows = [
-        (1, "Завершить проект по FastAPI",
-         "Подготовить API к сдаче практической работы", True, True, False),
-        (2, "Спланировать учебный проект",
-         "Составить план работы на неделю: лекция и подготовка материалов", True, False, False),
-        (3, "Ответить на электронные письма",
-         "Разобрать входящие сообщения", False, True, True),
-        (4, "Посмотреть развлекательный сериал",
-         "Отдых после занятий", False, False, False),
-    ]
-    return [
-        {
-            "id": task_id,
-            "title": title,
-            "description": description,
-            "is_important": important,
-            "is_urgent": urgent,
-            "quadrant": calculate_quadrant(important, urgent),
-            "completed": completed,
-            "created_at": now,
-            "completed_at": now if completed else None,
-        }
-        for task_id, title, description, important, urgent, completed in rows
-    ]
+engine: AsyncEngine | None = None
+async_session_maker: async_sessionmaker[AsyncSession] | None = None
 
 
-# Единое временное хранилище для routers/tasks.py и routers/stats.py.
-# При перезапуске сервера оно возвращается к четырём исходным записям.
-tasks_db = make_initial_tasks()
+class Base(DeclarativeBase):
+    """Базовый класс ORM-моделей."""
+
+
+def get_engine() -> AsyncEngine:
+    global engine, async_session_maker
+    if engine is not None:
+        return engine
+
+    raw_url = os.getenv("DATABASE_URL", "").strip()
+    if not raw_url or "PROJECT_REF" in raw_url or "POOLER_HOST" in raw_url:
+        raise ValueError("Укажите действительную DATABASE_URL в .env.")
+
+    # dashboard выдаёт postgresql://; asyncpg требует +asyncpg.
+    if raw_url.startswith("postgres://"):
+        raw_url = "postgresql://" + raw_url[len("postgres://"):]
+
+    url = make_url(raw_url)
+    if url.get_backend_name() != "postgresql":
+        raise ValueError("DATABASE_URL должна указывать на PostgreSQL.")
+    url = url.set(drivername="postgresql+asyncpg")
+
+    # Альтернативный способ передать пароль с @, # и другими символами:
+    # отдельная переменная позволяет SQLAlchemy экранировать его.
+    password = os.getenv("DATABASE_PASSWORD", "")
+    if password:
+        url = url.set(password=password)
+    if not url.password or url.password == "YOUR_ENCODED_PASSWORD":
+        raise ValueError("Укажите пароль БД в DATABASE_URL или DATABASE_PASSWORD.")
+
+    # sslmode из URI заменяем настройкой SSL драйвера asyncpg.
+    query = {key: value for key, value in url.query.items()
+             if key not in ("sslmode", "sslrootcert")}
+    url = url.set(query=query)
+
+    ssl_mode = os.getenv("DB_SSL_MODE", "require").strip().lower()
+    if ssl_mode == "verify-full":
+        cert = os.getenv("DB_SSL_ROOT_CERT", "").strip()
+        ssl_config = ssl.create_default_context(cafile=cert or None)
+    elif ssl_mode == "require":
+        ssl_config = "require"
+    else:
+        raise ValueError("DB_SSL_MODE должна быть require или verify-full.")
+
+    # Используем Session pooler: поддерживает IPv4 и prepared statements.
+    engine = create_async_engine(
+        url,
+        echo=os.getenv("SQL_ECHO", "0") == "1",
+        hide_parameters=True,
+        pool_pre_ping=True,
+        connect_args={
+            "ssl": ssl_config,
+            "timeout": 15,
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+        },
+    )
+    async_session_maker = async_sessionmaker(
+        engine, class_=AsyncSession, expire_on_commit=False, autoflush=False,
+    )
+    return engine
+
+
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    """Зависимость FastAPI для последующего перевода CRUD на ORM."""
+    get_engine()
+    assert async_session_maker is not None
+    async with async_session_maker() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+async def init_db() -> None:
+    # Импорт регистрирует Task в metadata до create_all().
+    from models import Task  # noqa: F401
+    async with get_engine().begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY"))
+
+
+async def close_db() -> None:
+    global engine, async_session_maker
+    if engine is not None:
+        await engine.dispose()
+        engine = None
+        async_session_maker = None

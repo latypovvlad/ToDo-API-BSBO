@@ -3,7 +3,7 @@ from copy import deepcopy
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-import database
+import memory_store as database
 from main import app
 
 API = "/api/v1"
