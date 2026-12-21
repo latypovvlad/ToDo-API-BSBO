@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [10, 11, 15, 16]
+        stage: [15, 16, 13, 10]
     env:
       STAGE: ${{ matrix.stage }}
       DISPLAY: ':97'
@@ -29,7 +29,7 @@ jobs:
           git archive $(python -c 'import json,os; print(json.load(open("revisions.json"))[os.environ["STAGE"]])') | tar x -C src
           pip install -q -r src/requirements.txt playwright pillow swagger-ui-bundle
           npm install --silent --prefix "$RUNNER_TEMP" swagger-ui-dist@5
-          sudo apt-get update -qq -o Acquire::Retries=1
+          sudo apt-get update -qq -o Acquire::Retries=2 || true
           sudo apt-get install -y -qq xterm xdotool openbox > /dev/null
           curl -fsSL --retry 3 'https://update.code.visualstudio.com/latest/linux-x64/stable' -o /tmp/editor.tar.gz
           tar xzf /tmp/editor.tar.gz -C /tmp

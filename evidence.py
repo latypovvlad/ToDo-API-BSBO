@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import os, time, subprocess as sp, json, pathlib, sys, shutil, datetime as dt, secrets
 from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
@@ -133,10 +134,14 @@ def scenarios():
     else:body["is_urgent"]=False
     row=c("POST",t,201,body)
     c("POST",t,422,{"title":"","wrong_field":1})
-    if n==10:return
+    if n==10:
+        terminal("curl -si http://127.0.0.1:8000/tasks/search?q=a","short")
+        return
     a=t+"/"+str(row["id"])
     c("PUT",a,200,{"deadline_at":date(2)} if n==13 else {"is_urgent":True})
-    if n==13:c("GET",s+"/deadlines")
+    if n==13:
+        c("GET",s+"/deadlines")
+        terminal("python test_connection.py","console")
     c("PATCH",a+"/complete")
     c("DELETE",a,204 if n==11 else 200)
     if n==11:
@@ -157,7 +162,7 @@ def roles():
     call("GET",t,401)
     for r,pw in passwords.items():
         call("POST",auth+"register",201,{"nickname":r,"email":r+"@example.com","password":pw},r)
-    asyncio.run(promote())
+    ThreadPoolExecutor(1).submit(asyncio.run, promote()).result()
     tokens={}
     ids={}
     for r,pw in passwords.items():
@@ -215,7 +220,7 @@ else:
                             await asyncio.sleep(5)
                         else:raise RuntimeError("Timer")
                         await db.close()
-                    asyncio.run(check())
+                    ThreadPoolExecutor(1).submit(asyncio.run, check()).result()
             except Exception:
                 import traceback
                 traceback.print_exc()
